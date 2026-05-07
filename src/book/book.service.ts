@@ -1,26 +1,53 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, NotFoundException } from '@nestjs/common';
 import { CreateBookDto } from './dto/create-book.dto';
 import { UpdateBookDto } from './dto/update-book.dto';
+import { EntityManager } from 'typeorm';
+import { Book } from './entities/book.entity';
 
 @Injectable()
 export class BookService {
+  @Inject(EntityManager)
+  private readonly entityManager: EntityManager;
+
   create(createBookDto: CreateBookDto) {
-    return 'This action adds a new book';
+    const book = this.entityManager.create(Book, {
+      ...createBookDto,
+      publishedDate: new Date(createBookDto.publishedDate),
+    });
+
+    return this.entityManager.save(book);
   }
 
   findAll() {
-    return `This action returns all book`;
+    return this.entityManager.find(Book, {
+      order: { id: 'DESC' },
+    });
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} book`;
+  async findOne(id: number) {
+    const book = await this.entityManager.findOneBy(Book, { id });
+    if (!book) {
+      throw new NotFoundException(`Book #${id} not found`);
+    }
+    return book;
   }
 
-  update(id: number, updateBookDto: UpdateBookDto) {
-    return `This action updates a #${id} book`;
+  async update(id: number, updateBookDto: UpdateBookDto) {
+    const book = await this.findOne(id);
+    const { publishedDate, ...restPayload } = updateBookDto;
+    const updatePayload: Partial<Book> = { ...restPayload };
+
+    if (publishedDate !== undefined) {
+      updatePayload.publishedDate = new Date(publishedDate);
+    }
+
+    const mergedBook = this.entityManager.merge(Book, book, updatePayload);
+    return this.entityManager.save(Book, mergedBook);
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} book`;
+  async remove(id: number) {
+    const book = await this.findOne(id);
+    await this.entityManager.remove(Book, book);
+    return { deleted: true };
   }
 }
