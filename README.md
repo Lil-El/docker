@@ -18,8 +18,97 @@ volume 数据卷是挂载本地某个目录到容器内的。
 
 ## 打包镜像
 
-创建 Dockerfile 文件， 执行命令打包镜像
+### 直接打包
+
+创建 Dockerfile 文件
+
+```bash
+# 指定基础镜像
+FROM node:22.17.0
+
+# 指定工作目录
+WORKDIR /app
+
+COPY package*.json ./
+
+RUN npm install
+
+COPY . .
+
+RUN npm run build
+
+EXPOSE 3000
+
+CMD ["node", "dist/main.js"]
+```
+
+执行命令打包镜像
 
 ```bash
 docker build -t <image_name> .
 ```
+
+![docker-image](./doc-img/image.png)
+
+这样是可以的，但是镜像里会多了一些无关代码
+
+比如源码、非生产环境的依赖等
+
+会导致镜像体积较大
+
+### 多阶段构建
+
+```bash
+# 构建阶段：需要 devDependencies（含 @nestjs/cli、typescript）才能 nest build，但是生产阶段不需要 devDependencies ，所以分为两个阶段构建，第一阶段安装 devDependencies 并构建，第二阶段只安装生产依赖并运行。这样可以减小最终镜像的体积。
+# 指定基础镜像
+FROM node:22.17.0 AS builder
+
+# 指定工作目录
+WORKDIR /app
+
+COPY package*.json ./
+
+RUN npm install
+
+COPY . .
+
+RUN npm run build
+
+
+# 运行阶段
+FROM node:22.17.0
+
+ENV NODE_ENV=production
+
+WORKDIR /app
+
+COPY package*.json ./
+
+RUN npm install --production
+
+COPY --from=builder /app/dist ./dist
+
+EXPOSE 3000
+
+CMD ["node", "dist/main.js"]
+```
+
+第一个阶段镜像只用于构建
+
+之后再创建一个镜像，把前一个镜像构建出来的代码复制过去，跑起来
+
+这样只保留最后一个镜像的文件，显然体积会更小
+
+> 总结为一句话：用最轻量的运行时镜像，承载编译后的产物，把“构建环境”全部丢掉
+
+## Docker Compose
+
+Docker Compose 用于编排多个容器，统一管理启动参数、依赖顺序与网络环境。
+
+所有容器默认处于同一内网，天然互通，可直接用容器名互相调用。
+
+创建 `docker-compose.dev.yml`
+
+运行命令 `pnpm run docker:up`
+
+![](./doc-img/image2.png)
